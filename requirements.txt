@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+python-multipart
+chromadb
+sentence-transformers
+PyMuPDF
+pillow
+groq
+pydantic-settings
+langchain-text-splitters

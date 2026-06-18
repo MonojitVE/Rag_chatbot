@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multimodal RAG — AI Document Assistant</title>
+  <meta name="description" content="Upload PDFs and ask questions using AI-powered multimodal retrieval augmented generation." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0f1a;
+      --surface: #141728;
+      --surface2: #1c2035;
+      --border: rgba(255,255,255,0.07);
+      --accent: #6c63ff;
+      --accent2: #a78bfa;
+      --accent-glow: rgba(108,99,255,0.25);
+      --green: #22d3a0;
+      --red: #f87171;
+      --yellow: #fbbf24;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --radius: 14px;
+      --radius-sm: 8px;
+    }
+
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    /* ── HEADER ────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 32px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(13,15,26,0.85);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+    .logo-icon {
+      width: 34px; height: 34px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+    .badge {
+      background: rgba(108,99,255,0.15);
+      border: 1px solid rgba(108,99,255,0.3);
+      color: var(--accent2);
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 20px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .health-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      display: inline-block;
+      margin-right: 6px;
+      transition: background 0.3s;
+    }
+    .health-dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .health-dot.err { background: var(--red); }
+    #health-label { font-size: 0.8rem; color: var(--muted); }
+
+    /* ── MAIN LAYOUT ────────────────────────────── */
+    main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 28px;
+    }
+    @media (max-width: 860px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    /* ── CARDS ──────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+    }
+    .card-title {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-title span { font-size: 14px; }
+
+    /* ── DROP ZONE ──────────────────────────────── */
+    #drop-zone {
+      border: 2px dashed rgba(108,99,255,0.35);
+      border-radius: var(--radius-sm);
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.25s;
+      position: relative;
+      overflow: hidden;
+    }
+    #drop-zone:hover, #drop-zone.dragging {
+      border-color: var(--accent);
+      background: rgba(108,99,255,0.07);
+    }
+    #drop-zone .dz-icon { font-size: 40px; margin-bottom: 10px; display: block; }
+    #drop-zone p { color: var(--muted); font-size: 0.88rem; }
+    #drop-zone strong { color: var(--text); }
+    #file-input { display: none; }
+
+    /* ── TAGS INPUT ─────────────────────────────── */
+    .form-group { margin-top: 16px; }
+    label { font-size: 0.82rem; color: var(--muted); display: block; margin-bottom: 6px; }
+    input[type="text"], textarea, select {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 10px 14px;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+    textarea { resize: vertical; min-height: 80px; }
+
+    /* ── BUTTONS ────────────────────────────────── */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: 'Inter', sans-serif;
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 10px 20px;
+      border-radius: var(--radius-sm);
+      border: none;
+      cursor: pointer;
+      transition: all 0.2s;
+      width: 100%;
+      margin-top: 14px;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff;
+      box-shadow: 0 4px 16px var(--accent-glow);
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 24px var(--accent-glow); }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { border-color: var(--accent); color: var(--accent2); }
+
+    /* ── SPINNER ────────────────────────────────── */
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── TOAST ──────────────────────────────────── */
+    #toast-container {
+      position: fixed;
+      bottom: 24px; right: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 999;
+    }
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 18px;
+      font-size: 0.85rem;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+      animation: slideIn 0.3s ease;
+      min-width: 260px;
+      max-width: 380px;
+    }
+    .toast.success { border-left: 3px solid var(--green); }
+    .toast.error   { border-left: 3px solid var(--red); }
+    .toast.info    { border-left: 3px solid var(--accent); }
+    @keyframes slideIn { from { transform: translateX(40px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes fadeOut { to { opacity: 0; transform: translateX(40px); } }
+
+    /* ── INGESTED DOCS ──────────────────────────── */
+    #docs-list { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+    .doc-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 13px;
+      font-size: 0.82rem;
+      animation: fadeIn 0.3s ease;
+    }
+    .doc-chip .doc-name { font-weight: 500; color: var(--text); }
+    .doc-chip .doc-meta { color: var(--muted); font-size: 0.75rem; }
+    .doc-id-badge {
+      font-size: 0.68rem;
+      background: rgba(108,99,255,0.15);
+      color: var(--accent2);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-family: monospace;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+
+    /* ── RIGHT PANEL ────────────────────────────── */
+    .right-panel { display: flex; flex-direction: column; gap: 24px; }
+
+    /* ── QUERY BOX ──────────────────────────────── */
+    #question-input {
+      font-size: 1rem;
+      padding: 14px 16px;
+      min-height: 100px;
+    }
+    .filters-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 14px;
+    }
+    @media (max-width: 540px) { .filters-grid { grid-template-columns: 1fr; } }
+    .filter-group label { font-size: 0.75rem; }
+    .filter-group input { font-size: 0.82rem; padding: 8px 12px; }
+
+    /* ── ANSWER BOX ─────────────────────────────── */
+    #answer-card { display: none; }
+    #answer-text {
+      font-size: 0.92rem;
+      line-height: 1.75;
+      color: var(--text);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .answer-divider {
+      height: 1px;
+      background: var(--border);
+      margin: 18px 0;
+    }
+
+    /* ── SOURCE CHIPS ───────────────────────────── */
+    #sources-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .source-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      animation: fadeIn 0.3s ease both;
+    }
+    .source-chip .type-badge {
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 0.65rem;
+      text-transform: uppercase;
+    }
+    .type-badge.text { background: rgba(108,99,255,0.2); color: var(--accent2); }
+    .type-badge.image { background: rgba(251,191,36,0.15); color: var(--yellow); }
+    .source-chip .dist { color: var(--green); font-weight: 600; }
+
+    /* ── EMPTY STATE ────────────────────────────── */
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--muted);
+    }
+    .empty-state .es-icon { font-size: 48px; margin-bottom: 14px; display: block; }
+    .empty-state p { font-size: 0.9rem; max-width: 260px; margin: 0 auto; }
+
+    /* ── PROGRESS BAR ───────────────────────────── */
+    .progress-bar-wrap {
+      height: 3px;
+      background: var(--surface2);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 12px;
+      display: none;
+    }
+    .progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      border-radius: 99px;
+      animation: progress 1.4s ease-in-out infinite;
+    }
+    @keyframes progress {
+      0% { width: 0%; margin-left: 0; }
+      50% { width: 70%; margin-left: 0; }
+      100% { width: 0%; margin-left: 100%; }
+    }
+
+    /* ── SELECTED FILE ──────────────────────────── */
+    #selected-file {
+      margin-top: 12px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      background: rgba(34,211,160,0.08);
+      border: 1px solid rgba(34,211,160,0.2);
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+      font-size: 0.84rem;
+      color: var(--green);
+    }
+    #selected-file .file-name { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ── SECTION DIVIDER ────────────────────────── */
+    .section-sep {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin: 4px 0;
+    }
+    .section-sep::before, .section-sep::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+
+    /* ── ICON STYLING ── */
+    .lucide {
+      width: 18px;
+      height: 18px;
+      stroke-width: 2px;
+      vertical-align: middle;
+      display: inline-block;
+    }
+    
+    .card-title .lucide {
+      margin-right: 8px;
+      color: var(--accent2);
+    }
+    
+    .dz-icon .lucide {
+      width: 44px;
+      height: 44px;
+      stroke-width: 1.5px;
+      color: var(--accent);
+      margin-bottom: 12px;
+    }
+    
+    #selected-file .lucide {
+      color: var(--green);
+      margin-right: 8px;
+    }
+    
+    .logo-icon .lucide {
+      width: 20px;
+      height: 20px;
+      color: #fff;
+    }
+    
+    .empty-state .es-icon .lucide {
+      width: 48px;
+      height: 48px;
+      stroke-width: 1.5px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    
+    .btn .lucide {
+      margin-right: 6px;
+      width: 16px;
+      height: 16px;
+      stroke-width: 2.5px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon"><i data-lucide="brain"></i></div>
+    <span>MultiModal RAG</span>
+    <span class="badge">Beta</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:6px;">
+    <span class="health-dot" id="health-dot"></span>
+    <span id="health-label">Checking…</span>
+  </div>
+</header>
+
+<main>
+  <!-- ── LEFT PANEL ── -->
+  <aside>
+    <!-- UPLOAD CARD -->
+    <div class="card" style="margin-bottom:20px;">
+      <div class="card-title"><i data-lucide="file-up"></i> Upload Document</div>
+
+      <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <span class="dz-icon"><i data-lucide="cloud-upload"></i></span>
+        <p><strong>Click or drag &amp; drop</strong><br>PDF files only</p>
+      </div>
+      <input type="file" id="file-input" accept=".pdf" />
+
+      <div id="selected-file">
+        <i data-lucide="paperclip"></i>
+        <span class="file-name" id="selected-file-name">—</span>
+      </div>
+
+      <div class="form-group">
+        <label>Tags (comma-separated)</label>
+        <input type="text" id="tags-input" placeholder="e.g. research, finance, 2024" />
+      </div>
+
+      <button class="btn btn-primary" id="upload-btn" disabled>
+        <div class="spinner" id="upload-spinner"></div>
+        <i data-lucide="upload-cloud" id="upload-icon"></i>
+        <span id="upload-label">Upload &amp; Ingest</span>
+      </button>
+      <div class="progress-bar-wrap" id="upload-progress">
+        <div class="progress-bar"></div>
+      </div>
+    </div>
+
+    <!-- INGESTED DOCS -->
+    <div class="card">
+      <div class="card-title"><i data-lucide="database"></i> Ingested Documents</div>
+      <div id="docs-list">
+        <div class="empty-state" style="padding:24px 10px;">
+          <span class="es-icon"><i data-lucide="folder-open"></i></span>
+          <p>No documents yet. Upload a PDF to get started.</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── RIGHT PANEL ── -->
+  <div class="right-panel">
+    <!-- QUERY CARD -->
+    <div class="card">
+      <div class="card-title"><i data-lucide="message-square"></i> Ask a Question</div>
+
+      <textarea id="question-input" placeholder="e.g. What are the key findings of this document?"></textarea>
+
+      <div class="section-sep" style="margin-top:16px;">Optional Filters</div>
+      <div class="filters-grid">
+        <div class="filter-group">
+          <label>Content Type</label>
+          <select id="filter-type" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:8px 12px;font-family:inherit;font-size:0.82rem;width:100%;outline:none;">
+            <option value="">All</option>
+            <option value="text">Text only</option>
+            <option value="image">Images only</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Top-K Results</label>
+          <input type="text" id="filter-topk" value="5" placeholder="5" />
+        </div>
+        <div class="filter-group">
+          <label>Page Min</label>
+          <input type="text" id="filter-page-min" placeholder="e.g. 1" />
+        </div>
+        <div class="filter-group">
+          <label>Page Max</label>
+          <input type="text" id="filter-page-max" placeholder="e.g. 10" />
+        </div>
+        <div class="filter-group" style="grid-column: span 2;">
+          <label>Filter by Document</label>
+          <select id="filter-document" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:8px 12px;font-family:inherit;font-size:0.82rem;width:100%;outline:none;">
+            <option value="">All Documents</option>
+          </select>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="query-btn">
+        <div class="spinner" id="query-spinner"></div>
+        <i data-lucide="sparkles" id="query-icon"></i>
+        <span id="query-label">Ask AI</span>
+      </button>
+    </div>
+
+    <!-- ANSWER CARD -->
+    <div class="card" id="answer-card">
+      <div class="card-title"><i data-lucide="sparkles"></i> Answer</div>
+      <div id="answer-text"></div>
+      <div class="answer-divider"></div>
+      <div class="card-title" style="margin-bottom:10px;"><i data-lucide="list"></i> Sources</div>
+      <div id="sources-list"></div>
+    </div>
+
+    <!-- EMPTY STATE -->
+    <div class="empty-state" id="empty-state">
+      <span class="es-icon"><i data-lucide="sparkles"></i></span>
+      <p>Upload a document, then ask a question to get started.</p>
+    </div>
+  </div>
+</main>
+
+<div id="toast-container"></div>
+
+<script>
+  const API = '';  // same origin
+
+  /* ── Health Check ── */
+  async function checkHealth() {
+    try {
+      const r = await fetch(`${API}/health`);
+      const dot = document.getElementById('health-dot');
+      const lbl = document.getElementById('health-label');
+      if (r.ok) {
+        dot.className = 'health-dot ok';
+        lbl.textContent = 'API Online';
+      } else throw new Error();
+    } catch {
+      document.getElementById('health-dot').className = 'health-dot err';
+      document.getElementById('health-label').textContent = 'API Offline';
+    }
+  }
+  checkHealth();
+  setInterval(checkHealth, 30000);
+
+  /* ── Load Ingested Documents on Startup ── */
+  async function loadDocuments() {
+    try {
+      const r = await fetch(`${API}/documents`);
+      if (r.ok) {
+        const docs = await r.json();
+        ingestedDocs.push(...docs);
+        renderDocs();
+      }
+    } catch (e) {
+      console.error("Failed to load documents:", e);
+    }
+  }
+  loadDocuments();
+
+  /* ── Toast ── */
+  function toast(msg, type = 'info', duration = 4000) {
+    const icons = {
+      success: '<i data-lucide="check-circle" style="color:var(--green)"></i>',
+      error: '<i data-lucide="alert-triangle" style="color:var(--red)"></i>',
+      info: '<i data-lucide="info" style="color:var(--accent2)"></i>'
+    };
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `<span>${icons[type]}</span><span>${msg}</span>`;
+    document.getElementById('toast-container').appendChild(el);
+    lucide.createIcons();
+    setTimeout(() => {
+      el.style.animation = 'fadeOut 0.35s ease forwards';
+      setTimeout(() => el.remove(), 350);
+    }, duration);
+  }
+
+  /* ── File Drop Zone ── */
+  const dropZone = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const uploadBtn = document.getElementById('upload-btn');
+  let selectedFile = null;
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragging'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragging'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragging');
+    const f = e.dataTransfer.files[0];
+    if (f && f.type === 'application/pdf') setFile(f);
+    else toast('Please drop a PDF file.', 'error');
+  });
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) setFile(fileInput.files[0]);
+  });
+
+  function setFile(f) {
+    selectedFile = f;
+    const sf = document.getElementById('selected-file');
+    sf.style.display = 'flex';
+    document.getElementById('selected-file-name').textContent = f.name;
+    uploadBtn.disabled = false;
+    dropZone.style.borderColor = 'var(--green)';
+    dropZone.querySelector('p').innerHTML = `<strong>${f.name}</strong><br><small>${(f.size/1024).toFixed(1)} KB</small>`;
+    lucide.createIcons();
+  }
+
+  /* ── Upload ── */
+  const ingestedDocs = [];
+
+  uploadBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    setLoading('upload', true);
+    const form = new FormData();
+    form.append('file', selectedFile);
+    form.append('tags', document.getElementById('tags-input').value);
+
+    try {
+      const r = await fetch(`${API}/ingest`, { method: 'POST', body: form });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || 'Upload failed');
+
+      ingestedDocs.push({ ...data, fileName: selectedFile.name });
+      renderDocs();
+      toast(`Ingested "${selectedFile.name}" — ${data.text_chunks} text + ${data.image_chunks} image chunks`, 'success', 5000);
+      resetUpload();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setLoading('upload', false);
+    }
+  });
+
+  function resetUpload() {
+    selectedFile = null;
+    fileInput.value = '';
+    uploadBtn.disabled = true;
+    dropZone.style.borderColor = '';
+    dropZone.querySelector('.dz-icon').innerHTML = '<i data-lucide="cloud-upload"></i>';
+    dropZone.querySelector('p').innerHTML = '<strong>Click or drag &amp; drop</strong><br>PDF files only';
+    document.getElementById('selected-file').style.display = 'none';
+    document.getElementById('tags-input').value = '';
+    lucide.createIcons();
+  }
+
+  function renderDocs() {
+    const list = document.getElementById('docs-list');
+    if (!ingestedDocs.length) {
+      list.innerHTML = `
+        <div class="empty-state" style="padding:24px 10px;">
+          <span class="es-icon"><i data-lucide="folder-open"></i></span>
+          <p>No documents yet. Upload a PDF to get started.</p>
+        </div>
+      `;
+      lucide.createIcons();
+      return;
+    }
+    list.innerHTML = ingestedDocs.map(d => `
+      <div class="doc-chip">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <i data-lucide="file-text" style="color:var(--muted); flex-shrink:0;"></i>
+          <div>
+            <div class="doc-name">${d.fileName || d.source}</div>
+            <div class="doc-meta">${d.text_chunks} text • ${d.image_chunks} images</div>
+          </div>
+        </div>
+        <span class="doc-id-badge">${d.doc_id}</span>
+      </div>
+    `).join('');
+    lucide.createIcons();
+
+    // Update document filter dropdown options
+    const docSelect = document.getElementById('filter-document');
+    if (docSelect) {
+      const currentValue = docSelect.value;
+      docSelect.innerHTML = '<option value="">All Documents</option>' +
+        ingestedDocs.map(d => `<option value="${d.doc_id}">${d.fileName || d.source}</option>`).join('');
+      docSelect.value = currentValue;
+    }
+  }
+
+  /* ── Query ── */
+  document.getElementById('query-btn').addEventListener('click', async () => {
+    const question = document.getElementById('question-input').value.trim();
+    if (!question) { toast('Please enter a question.', 'error'); return; }
+
+    setLoading('query', true);
+
+    const filters = {};
+    const ft = document.getElementById('filter-type').value;
+    const pMin = document.getElementById('filter-page-min').value;
+    const pMax = document.getElementById('filter-page-max').value;
+    const docId = document.getElementById('filter-document').value;
+    if (ft) filters.content_type = ft;
+    if (pMin) filters.page_min = parseInt(pMin);
+    if (pMax) filters.page_max = parseInt(pMax);
+    if (docId) filters.doc_id = docId;
+
+    const body = {
+      question,
+      top_k: parseInt(document.getElementById('filter-topk').value) || 5,
+      filters
+    };
+
+    try {
+      const r = await fetch(`${API}/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || 'Query failed');
+
+      showAnswer(data);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setLoading('query', false);
+    }
+  });
+
+  function showAnswer({ answer, sources }) {
+    document.getElementById('empty-state').style.display = 'none';
+    const card = document.getElementById('answer-card');
+    card.style.display = 'block';
+
+    // Typewriter effect
+    const answerEl = document.getElementById('answer-text');
+    answerEl.textContent = '';
+    let i = 0;
+    const speed = Math.max(8, Math.min(20, 2000 / answer.length));
+    function type() {
+      if (i < answer.length) {
+        answerEl.textContent += answer[i++];
+        setTimeout(type, speed);
+      }
+    }
+    type();
+
+    // Sources
+    const srcList = document.getElementById('sources-list');
+    srcList.innerHTML = sources.length
+      ? sources.map((s, idx) => `
+          <div class="source-chip" style="animation-delay:${idx * 0.06}s">
+            <span class="type-badge ${s.type}">${s.type}</span>
+            <span>${s.source || s.doc_id}</span>
+            <span>p.${s.page}</span>
+            <span class="dist">${s.distance}</span>
+          </div>
+        `).join('')
+      : '<span style="color:var(--muted);font-size:0.8rem;">No sources found.</span>';
+
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ── Loading helpers ── */
+  function setLoading(which, on) {
+    if (which === 'upload') {
+      const btn = document.getElementById('upload-btn');
+      const sp = document.getElementById('upload-spinner');
+      const lbl = document.getElementById('upload-label');
+      const icon = document.getElementById('upload-icon');
+      const prog = document.getElementById('upload-progress');
+      btn.disabled = on;
+      sp.style.display = on ? 'block' : 'none';
+      if (icon) icon.style.display = on ? 'none' : 'inline-block';
+      lbl.textContent = on ? 'Ingesting…' : 'Upload & Ingest';
+      prog.style.display = on ? 'block' : 'none';
+    } else {
+      const btn = document.getElementById('query-btn');
+      const sp = document.getElementById('query-spinner');
+      const lbl = document.getElementById('query-label');
+      const icon = document.getElementById('query-icon');
+      btn.disabled = on;
+      sp.style.display = on ? 'block' : 'none';
+      if (icon) icon.style.display = on ? 'none' : 'inline-block';
+      lbl.textContent = on ? 'Thinking…' : 'Ask AI';
+    }
+  }
+
+  /* ── Enter to submit query ── */
+  document.getElementById('question-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.ctrlKey) document.getElementById('query-btn').click();
+  });
+
+  // Render initial icons
+  lucide.createIcons();
+</script>
+</body>
+</html>
